@@ -20,5 +20,3 @@
 ## 知乎
 https://www.isharkfly.com/people/huyuchengus
 
-## 快速导航
-<!--@include: links.md -->
