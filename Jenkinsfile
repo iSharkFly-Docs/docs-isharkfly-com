@@ -15,6 +15,10 @@ pipeline {
         PRJ_NAME = 'docs-isharkfly-com'
         // 显式指定 wrangler 配置文件
         WRANGLER_CONFIG = 'wrangler.jsonc'
+        // 发布到线上的分支
+        RELEASE_BRANCH = 'main'
+        // Worker Preview 的自定义预览域名
+        PREVIEW_DOMAIN = 'docs.sharkdat.com'
         // Cloudflare API Token（Jenkins Secret text 凭据，需要 Workers Scripts:Edit 权限）
         CLOUDFLARE_API_TOKEN = credentials('sharkdat-cloudflare-api-token')
         // Cloudflare Account ID（Secret text 凭据）。设置后 wrangler 不再调用 /memberships 查询账号，
@@ -75,7 +79,7 @@ pipeline {
                         }
 
                         // main 分支：部署默认 Worker
-                        if (env.BRANCH_NAME == 'main') {
+                        if (env.BRANCH_NAME == env.RELEASE_BRANCH) {
                             sh """
                                 pnpm exec wrangler deploy --config ${env.WRANGLER_CONFIG} --env="" \
                                   --message '${deployMsg}' \
@@ -84,24 +88,47 @@ pipeline {
                             return
                         }
 
-                        // PR 或其他分支：上传 Preview Version，不影响线上流量
+                        // PR 或其他分支：创建/更新 Worker Preview，不影响线上流量
+                        // 访问地址：https://<previewName>.docs.sharkdat.com
+                        //          https://<previewName>-docs-isharkfly-com.huyuchengus.workers.dev
                         def branchArg = env.CHANGE_ID
                             ? "pr-${env.CHANGE_ID}"
                             : env.BRANCH_NAME
 
-                        def previewAlias = branchArg
+                        // 转成合法的 DNS 标签：小写、只含 a-z0-9-，并限制长度
+                        // （<deployment-id>-<previewName> 也要放进一个 63 字符的子域名标签里）
+                        def previewName = branchArg
                             .toLowerCase()
                             .replaceAll(/[^a-z0-9-]+/, '-')
                             .replaceAll(/^-+|-+$/, '')
+                        previewName = previewName.take(40).replaceAll(/-+$/, '')
 
                         // 打印当前 token 所属账号，便于排查 "Worker does not yet exist"（通常是账号不对）
                         sh 'pnpm exec wrangler whoami'
 
+                        // Preview 挂在已有 Worker 下；首次构建时先 deploy 一次创建 Worker
+                        def workerExists = sh(
+                            script: "pnpm exec wrangler deployments list --config ${env.WRANGLER_CONFIG} --env=\"\" > /dev/null 2>&1",
+                            returnStatus: true
+                        ) == 0
+                        if (!workerExists) {
+                            echo "Worker ${env.PRJ_NAME} 尚不存在，先执行首次 deploy 创建 Worker ..."
+                            sh """
+                                pnpm exec wrangler deploy --config ${env.WRANGLER_CONFIG} --env="" \
+                                  --message 'Initial deploy: ${deployMsg}'
+                            """
+                        }
+
+                        // 用新版 Previews（需要 wrangler >= 4.135.0），才会出现在自定义预览域名 docs.sharkdat.com 下。
+                        // Jenkins 检出的是 detached HEAD，无法自动识别分支，所以必须显式传 --name。
                         sh """
-                            pnpm exec wrangler versions upload --config ${env.WRANGLER_CONFIG} --env="" \
-                              --preview-alias '${previewAlias}' \
-                              --message 'Jenkins ${env.JOB_NAME} #${env.BUILD_NUMBER}'
+                            pnpm exec wrangler preview --config ${env.WRANGLER_CONFIG} --env="" \
+                              --name '${previewName}' \
+                              --message '${deployMsg}' \
+                              --tag '${shortSha}'
                         """
+
+                        echo "Preview URL: https://${previewName}.${env.PREVIEW_DOMAIN}"
                     }
                 }
             }
