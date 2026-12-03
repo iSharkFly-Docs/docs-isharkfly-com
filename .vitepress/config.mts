@@ -66,6 +66,9 @@ export default defineConfig({
   cleanUrls: true,
   lastUpdated: false,
   ignoreDeadLinks: true,
+  sitemap: {
+    hostname: SITE_URL,
+  },
   head: [
     // Google Tag Manager
     ['script', {}, `(function (w, d, s, l, i) {
