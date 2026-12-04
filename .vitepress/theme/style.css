@@ -137,3 +137,13 @@
   --docsearch-primary-color: var(--vp-c-brand-1) !important;
 }
 
+
+/**
+ * Language switcher
+ * 默认主题“…”菜单里的翻译分组会直接链接到另一语言的同名页面（英文页面多数还没有，会 404），
+ * 这里把它隐藏，改由 NavBarLanguageSwitcher 显示。
+ * -------------------------------------------------------------------------- */
+
+.VPNavBarExtra .group.translations {
+  display: none;
+}
